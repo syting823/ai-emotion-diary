@@ -138,7 +138,7 @@ with col_left:
             with st.spinner("AI 正在溫柔傾聽與分析中..."):
                 try:
                     response = client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=diary_text.strip(),
                         config=types.GenerateContentConfig(
                             system_instruction=system_prompt,
@@ -204,7 +204,7 @@ with col_right:
             with st.spinner("正在回覆..."):
                 try:
                     response = client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=context_messages,
                         config=types.GenerateContentConfig(
                             system_instruction=system_prompt,
