@@ -36,17 +36,21 @@ st.markdown(
     .home-banner {
         padding: 1.5rem 1.8rem;
         border-radius: 16px;
-        border: 1px solid rgba(59, 130, 246, 0.30);
-        background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
+        border: 1px solid rgba(128, 128, 128, 0.22);
+        background-color: rgba(128, 128, 128, 0.06);
         margin-bottom: 1.5rem;
     }
-    /* 側邊欄整體高度與上下配置 */
+    .sidebar-title {
+        font-size: 1.2rem;
+        font-weight: 700;
+        margin-bottom: 0.15rem;
+    }
     [data-testid="stSidebar"] > div:first-child {
         display: flex;
         flex-direction: column;
         height: 100vh;
-        padding-top: 0.75rem;
-        padding-bottom: 0.75rem;
+        padding-top: 1rem;
+        padding-bottom: 0.85rem;
     }
     [data-testid="stSidebarUserContent"] {
         display: flex;
@@ -55,16 +59,15 @@ st.markdown(
         justify-content: space-between;
     }
     .sidebar-footer-box {
-        border-top: 1px solid rgba(128, 128, 128, 0.28);
-        padding-top: 0.65rem;
+        border-top: 1px solid rgba(128, 128, 128, 0.22);
+        padding-top: 0.7rem;
         margin-top: 0.75rem;
     }
     .avatar-circle {
         width: 34px;
         height: 34px;
         border-radius: 50%;
-        background-color: #4A77BE;
-        color: #FFFFFF;
+        background-color: rgba(128, 128, 128, 0.25);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -73,7 +76,7 @@ st.markdown(
     }
     .user-name-label {
         font-weight: 600;
-        font-size: 0.98rem;
+        font-size: 0.96rem;
         line-height: 34px;
         white-space: nowrap;
         overflow: hidden;
@@ -255,36 +258,15 @@ def load_demo_data(username: str):
     st.session_state.user_db[username]["entries"] = demo_entries
     st.session_state.user_db[username]["last_analysis"] = demo_entries[-1]
 
-def render_sidebar_nav_button(label: str, page_target: str, key: str):
-    """側邊欄大色塊按鈕：目前選中為灰色，其餘為藍色"""
+def render_nav_item(label: str, page_target: str, key: str):
+    """與主畫面風格一致的側邊欄導覽按鈕"""
     is_active = st.session_state.active_page == page_target
-    bg_color = "#9E9E9E" if is_active else "#4A77BE"
-    hover_color = "#8A8A8A" if is_active else "#3A62A3"
-    text_color = "#FFFFFF"
-
-    st.markdown(
-        f"""
-        <style>
-        div.st-key-{key} button {{
-            background-color: {bg_color} !important;
-            color: {text_color} !important;
-            border: none !important;
-            border-radius: 2px !important;
-            height: 118px !important;
-            font-size: 1.45rem !important;
-            font-weight: 500 !important;
-            letter-spacing: 0.04em;
-            transition: background-color 0.15s ease;
-        }}
-        div.st-key-{key} button:hover {{
-            background-color: {hover_color} !important;
-            color: {text_color} !important;
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button(label, key=key, use_container_width=True):
+    if st.button(
+        label,
+        key=key,
+        use_container_width=True,
+        type="primary" if is_active else "secondary",
+    ):
         navigate_to(page_target)
         st.rerun()
 
@@ -372,71 +354,56 @@ if not st.session_state.current_user:
     st.stop()
 
 # ==========================================
-# 6. 已登入：草圖風格左側工具欄
+# 6. 已登入：與主畫面風格一致的左側工具欄
 # ==========================================
 current_user = st.session_state.current_user
 init_user_space(current_user)
 user_data = st.session_state.user_db[current_user]
 
 with st.sidebar:
-    st.markdown(
-        """
-        <style>
-        div.st-key-sb_brand_btn button {
-            background-color: #4A77BE !important;
-            color: #FFFFFF !important;
-            border: none !important;
-            border-radius: 2px !important;
-            font-weight: 700 !important;
-            font-size: 1.05rem !important;
-            padding: 0.45rem 0.6rem !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    brand_col, _ = st.columns([3, 2])
-    with brand_col:
-        if st.button("🌿 AI日記", key="sb_brand_btn", use_container_width=True):
-            navigate_to(PAGE_HOME)
-            st.rerun()
+    <div>
+        <st.markdown('<div class="sidebar-title">🌿 AI日記</div>', unsafe_allow_html=True)
+        <st.caption(f"目前帳號：{current_user}")
+        <st.divider()
 
-    st.markdown('<div style="margin-top: 0.4rem;">', unsafe_allow_html=True)
-    render_sidebar_nav_button("AI寫日記", PAGE_DIARY, "sb_nav_diary")
-    render_sidebar_nav_button("AI對話", PAGE_CHAT, "sb_nav_chat")
-    render_sidebar_nav_button("數據", PAGE_STATS, "sb_nav_stats")
-    st.markdown("</div>", unsafe_allow_html=True)
+        <render_nav_item("🏠 首頁", PAGE_HOME, "sb_nav_home")
+        <render_nav_item("✍️ AI寫日記", PAGE_DIARY, "sb_nav_diary")
+        <render_nav_item("💬 AI對話", PAGE_CHAT, "sb_nav_chat")
+        <render_nav_item("📊 數據", PAGE_STATS, "sb_nav_stats")
+    </div>
 
-    st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
-    if st.session_state.show_sidebar_settings:
-        st.session_state.ai_tone = st.selectbox(
-            "AI 回饋語氣",
-            options=["溫柔陪伴", "理性客觀", "簡短精煉"],
-            index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
-        )
-        set_c1, set_c2 = st.columns(2)
-        with set_c1:
-            if st.button("載入範例", key="sb_demo_btn", use_container_width=True):
-                load_demo_data(current_user)
+    <div>
+        <st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
+        if st.session_state.show_sidebar_settings:
+            st.session_state.ai_tone = st.selectbox(
+                "AI 回饋語氣",
+                options=["溫柔陪伴", "理性客觀", "簡短精煉"],
+                index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
+            )
+            set_c1, set_c2 = st.columns(2)
+            with set_c1:
+                if st.button("載入範例", key="sb_demo_btn", use_container_width=True):
+                    load_demo_data(current_user)
+                    st.rerun()
+            with set_c2:
+                if st.button("登出", key="sb_logout_btn", use_container_width=True):
+                    st.session_state.current_user = None
+                    st.session_state.auth_mode = "login"
+                    st.session_state.active_page = PAGE_HOME
+                    st.session_state.show_sidebar_settings = False
+                    st.rerun()
+
+        f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
+        initial_char = current_user[0].upper() if current_user else "U"
+        with f_avatar:
+            st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
+        with f_name:
+            st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
+        with f_gear:
+            if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
+                st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
                 st.rerun()
-        with set_c2:
-            if st.button("登出", key="sb_logout_btn", use_container_width=True):
-                st.session_state.current_user = None
-                st.session_state.auth_mode = "login"
-                st.session_state.active_page = PAGE_HOME
-                st.session_state.show_sidebar_settings = False
-                st.rerun()
-
-    f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
-    initial_char = current_user[0].upper() if current_user else "U"
-    with f_avatar:
-        st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
-    with f_name:
-        st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
-    with f_gear:
-        if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
-            st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
-            st.rerun()
+    </div>
 
 if not client:
     st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
@@ -449,7 +416,7 @@ if st.session_state.active_page == PAGE_HOME:
         f"""
         <div class="home-banner">
             <h2 style="margin:0 0 0.35rem 0;">👋 歡迎回來，{current_user}</h2>
-            <p style="margin:0; opacity:0.88;">請直接點選下方功能卡片，或使用左側色塊選單進入各個功能。</p>
+            <p style="margin:0; opacity:0.88;">請直接點選下方功能卡片，或使用左側選單進入各個功能。</p>
         </div>
         """,
         unsafe_allow_html=True,
