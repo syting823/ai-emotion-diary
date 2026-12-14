@@ -270,7 +270,7 @@ if not st.session_state.current_user:
                     st.rerun()
     else:
         with st.form("standalone_register_form"):
-            new_user = st.text_input("設定新帳號", placeholder="例如：syting823")
+            new_user = st.text_input("設定新帳號", placeholder="請輸入帳號")
             new_pwd = st.text_input("設定密碼", type="password", placeholder="至少 4 個字元")
             confirm_pwd = st.text_input("再次確認密碼", type="password", placeholder="請再次輸入密碼")
             reg_submitted = st.form_submit_button("建立帳號並進入", type="primary", use_container_width=True)
