@@ -40,7 +40,7 @@ st.markdown(
         background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
         margin-bottom: 1.5rem;
     }
-    /* 讓側邊欄內部垂直排列，將底部帳號列推到底部 */
+    /* 側邊欄整體高度與上下配置 */
     [data-testid="stSidebar"] > div:first-child {
         display: flex;
         flex-direction: column;
@@ -256,7 +256,7 @@ def load_demo_data(username: str):
     st.session_state.user_db[username]["last_analysis"] = demo_entries[-1]
 
 def render_sidebar_nav_button(label: str, page_target: str, key: str):
-    """渲染草圖風格的側邊欄大色塊按鈕（目前選中為灰色，其餘為藍色）"""
+    """側邊欄大色塊按鈕：目前選中為灰色，其餘為藍色"""
     is_active = st.session_state.active_page == page_target
     bg_color = "#9E9E9E" if is_active else "#4A77BE"
     hover_color = "#8A8A8A" if is_active else "#3A62A3"
@@ -379,7 +379,6 @@ init_user_space(current_user)
 user_data = st.session_state.user_db[current_user]
 
 with st.sidebar:
-    # 頂部品牌標題列（點擊可回首頁）
     st.markdown(
         """
         <style>
@@ -402,14 +401,12 @@ with st.sidebar:
             navigate_to(PAGE_HOME)
             st.rerun()
 
-    # 中間三大功能大色塊按鈕
     st.markdown('<div style="margin-top: 0.4rem;">', unsafe_allow_html=True)
     render_sidebar_nav_button("AI寫日記", PAGE_DIARY, "sb_nav_diary")
     render_sidebar_nav_button("AI對話", PAGE_CHAT, "sb_nav_chat")
     render_sidebar_nav_button("數據", PAGE_STATS, "sb_nav_stats")
     st.markdown("</div>", unsafe_allow_html=True)
 
-    # 底部使用者頭像、名稱與設定齒輪
     st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
     if st.session_state.show_sidebar_settings:
         st.session_state.ai_tone = st.selectbox(
