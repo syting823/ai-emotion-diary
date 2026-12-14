@@ -361,49 +361,45 @@ init_user_space(current_user)
 user_data = st.session_state.user_db[current_user]
 
 with st.sidebar:
-    <div>
-        <st.markdown('<div class="sidebar-title">🌿 AI日記</div>', unsafe_allow_html=True)
-        <st.caption(f"目前帳號：{current_user}")
-        <st.divider()
+    st.markdown('<div class="sidebar-title">🌿 AI日記</div>', unsafe_allow_html=True)
+    st.caption(f"目前帳號：{current_user}")
+    st.divider()
 
-        <render_nav_item("🏠 首頁", PAGE_HOME, "sb_nav_home")
-        <render_nav_item("✍️ AI寫日記", PAGE_DIARY, "sb_nav_diary")
-        <render_nav_item("💬 AI對話", PAGE_CHAT, "sb_nav_chat")
-        <render_nav_item("📊 數據", PAGE_STATS, "sb_nav_stats")
-    </div>
+    render_nav_item("🏠 首頁", PAGE_HOME, "sb_nav_home")
+    render_nav_item("✍️ AI寫日記", PAGE_DIARY, "sb_nav_diary")
+    render_nav_item("💬 AI對話", PAGE_CHAT, "sb_nav_chat")
+    render_nav_item("📊 數據", PAGE_STATS, "sb_nav_stats")
 
-    <div>
-        <st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
-        if st.session_state.show_sidebar_settings:
-            st.session_state.ai_tone = st.selectbox(
-                "AI 回饋語氣",
-                options=["溫柔陪伴", "理性客觀", "簡短精煉"],
-                index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
-            )
-            set_c1, set_c2 = st.columns(2)
-            with set_c1:
-                if st.button("載入範例", key="sb_demo_btn", use_container_width=True):
-                    load_demo_data(current_user)
-                    st.rerun()
-            with set_c2:
-                if st.button("登出", key="sb_logout_btn", use_container_width=True):
-                    st.session_state.current_user = None
-                    st.session_state.auth_mode = "login"
-                    st.session_state.active_page = PAGE_HOME
-                    st.session_state.show_sidebar_settings = False
-                    st.rerun()
-
-        f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
-        initial_char = current_user[0].upper() if current_user else "U"
-        with f_avatar:
-            st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
-        with f_name:
-            st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
-        with f_gear:
-            if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
-                st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
+    st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
+    if st.session_state.show_sidebar_settings:
+        st.session_state.ai_tone = st.selectbox(
+            "AI 回饋語氣",
+            options=["溫柔陪伴", "理性客觀", "簡短精煉"],
+            index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
+        )
+        set_c1, set_c2 = st.columns(2)
+        with set_c1:
+            if st.button("載入範例", key="sb_demo_btn", use_container_width=True):
+                load_demo_data(current_user)
                 st.rerun()
-    </div>
+        with set_c2:
+            if st.button("登出", key="sb_logout_btn", use_container_width=True):
+                st.session_state.current_user = None
+                st.session_state.auth_mode = "login"
+                st.session_state.active_page = PAGE_HOME
+                st.session_state.show_sidebar_settings = False
+                st.rerun()
+
+    f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
+    initial_char = current_user[0].upper() if current_user else "U"
+    with f_avatar:
+        st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
+    with f_name:
+        st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
+    with f_gear:
+        if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
+            st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
+            st.rerun()
 
 if not client:
     st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
