@@ -23,24 +23,28 @@ st.markdown(
     <style>
     .block-container {
         padding-top: 1.5rem;
-        padding-bottom: 2rem;
+        padding-bottom: 2.5rem;
     }
     .sidebar-brand {
-        font-size: 1.35rem;
+        font-size: 1.25rem;
         font-weight: 700;
-        color: #1E293B;
-        margin-bottom: 0.2rem;
+        line-height: 1.35;
+        margin-bottom: 0.25rem;
     }
-    @media (prefers-color-scheme: dark) {
-        .sidebar-brand {
-            color: #F8FAFC;
-        }
+    .login-card {
+        max-width: 440px;
+        margin: 2.5rem auto 1rem auto;
+        padding: 2rem 2.2rem;
+        border-radius: 16px;
+        border: 1px solid rgba(128, 128, 128, 0.22);
+        background-color: rgba(128, 128, 128, 0.05);
     }
-    .metric-card {
-        background-color: rgba(128, 128, 128, 0.08);
-        border-radius: 12px;
-        padding: 1rem 1.2rem;
-        border: 1px solid rgba(128, 128, 128, 0.18);
+    .home-banner {
+        padding: 1.5rem 1.8rem;
+        border-radius: 16px;
+        border: 1px solid rgba(16, 185, 129, 0.28);
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), rgba(59, 130, 246, 0.06));
+        margin-bottom: 1.5rem;
     }
     </style>
     """,
@@ -138,8 +142,10 @@ def generate_chat_reply(client, user_msg: str, chat_history: list, latest_diary:
     return response.text
 
 # ==========================================
-# 4. Session State 與多帳號資料隔離管理
+# 4. Session State 與資料管理
 # ==========================================
+PAGES = ["🏠 首頁", "✍️ 寫下日記", "💬 AI 脈絡對話", "📊 情緒數據與歷史"]
+
 if "current_user" not in st.session_state:
     st.session_state.current_user = None
 
@@ -147,10 +153,14 @@ if "user_db" not in st.session_state:
     st.session_state.user_db = {}
 
 if "active_page" not in st.session_state:
-    st.session_state.active_page = "✍️ 寫下日記"
+    st.session_state.active_page = "🏠 首頁"
 
 if "ai_tone" not in st.session_state:
     st.session_state.ai_tone = "溫柔陪伴"
+
+def navigate_to(page_name: str):
+    st.session_state.active_page = page_name
+    st.session_state.nav_radio = page_name
 
 def init_user_space(username: str):
     if username not in st.session_state.user_db:
@@ -199,121 +209,168 @@ def load_demo_data(username: str):
     st.session_state.user_db[username]["entries"] = demo_entries
     st.session_state.user_db[username]["last_analysis"] = demo_entries[-1]
 
-# ==========================================
-# 5. 左側工具欄（左上網站標題 + 導覽 + 登入設定）
-# ==========================================
-with st.sidebar:
-    # 左上角網站標題
-    st.markdown('<div class="sidebar-brand">🌿 看得見情緒變化的 AI 日記</div>', unsafe_allow_html=True)
-    st.caption("溫和、有記憶的個人情緒陪伴空間")
-    st.divider()
-
-    # 頁面切換選單（三畫面分開）
-    st.subheader("📌 功能導覽")
-    page_options = ["✍️ 寫下日記", "💬 AI 脈絡對話", "📊 情緒數據與歷史"]
-    selected_page = st.radio(
-        "選擇畫面",
-        options=page_options,
-        index=page_options.index(st.session_state.active_page),
-        label_visibility="collapsed",
-    )
-    st.session_state.active_page = selected_page
-
-    st.divider()
-
-    # AI 回饋語氣全域設定
-    st.subheader("🎛️ 夥伴設定")
-    st.session_state.ai_tone = st.selectbox(
-        "AI 回饋語氣",
-        options=["溫柔陪伴", "理性客觀", "簡短精煉"],
-        index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
-    )
-
-    st.divider()
-
-    # 登入設定區塊
-    st.subheader("🔐 帳號登入設定")
-    if st.session_state.current_user:
-        user = st.session_state.current_user
-        st.success(f"目前登入：**{user}**")
-        col_demo, col_logout = st.columns(2)
-        with col_demo:
-            if st.button("載入範例", use_container_width=True, help="載入 4 筆示範日記方便檢視圖表"):
-                load_demo_data(user)
-                st.rerun()
-        with col_logout:
-            if st.button("登出帳號", use_container_width=True):
-                st.session_state.current_user = None
-                st.rerun()
-    else:
-        with st.form("sidebar_login_form", clear_on_submit=False):
-            input_user = st.text_input("使用者名稱 / 學號", placeholder="例如：syting823")
-            input_pwd = st.text_input("密碼", type="password", placeholder="請輸入密碼")
-            login_submitted = st.form_submit_button("登入日記空間", use_container_width=True, type="primary")
-            if login_submitted:
-                if input_user.strip():
-                    clean_user = input_user.strip()
-                    st.session_state.current_user = clean_user
-                    init_user_space(clean_user)
-                    st.rerun()
-                else:
-                    st.warning("請輸入使用者名稱")
-
-        if st.button("🚀 訪客快速體驗（免密碼）", use_container_width=True):
-            st.session_state.current_user = "訪客體驗帳號"
-            init_user_space("訪客體驗帳號")
-            st.rerun()
-
-# ==========================================
-# 6. 主畫面權限檢查（未登入提示）
-# ==========================================
 client = get_gemini_client()
 
-if not client:
-    st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
-
+# ==========================================
+# 5. 獨立登入畫面（未登入時）
+# ==========================================
 if not st.session_state.current_user:
-    st.title("🌿 歡迎來到「看得見情緒變化的 AI 日記」")
-    st.info("👈 請先從左側工具欄的 **「🔐 帳號登入設定」** 登入你的個人帳號，或點擊 **「訪客快速體驗」** 開始使用。")
-    st.markdown(
-        """
-        ### 系統三大獨立功能區
-        * **✍️ 寫下日記**：記錄每天發生的事與心情，由 Gemini AI 即時分析情緒分數、關鍵詞與給予溫暖回饋。
-        * **💬 AI 脈絡對話**：AI 會記住你剛寫下的日記脈絡，隨時陪你深入聊聊心事、梳理壓力。
-        * **📊 情緒數據與歷史**：將每天的情緒分數轉化為視覺化折線圖與統計數據，看見自己的情緒變化軌跡。
-        """
-    )
+    if not client:
+        st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
+
+    st.markdown('<div class="login-card">', unsafe_allow_html=True)
+    st.markdown("### 🌿 看得見情緒變化的 AI 日記")
+    st.caption("請先登入你的個人空間，開始記錄心情、與 AI 對話並查看情緒趨勢。")
+
+    with st.form("standalone_login_form"):
+        username_input = st.text_input("帳號 / 暱稱", placeholder="例如：syting823")
+        password_input = st.text_input("密碼", type="password", placeholder="請輸入密碼")
+        submitted = st.form_submit_button("登入", type="primary", use_container_width=True)
+        if submitted:
+            if username_input.strip():
+                clean_name = username_input.strip()
+                st.session_state.current_user = clean_name
+                init_user_space(clean_name)
+                navigate_to("🏠 首頁")
+                st.rerun()
+            else:
+                st.warning("請先輸入帳號或暱稱。")
+
+    st.divider()
+    if st.button("✨ 訪客快速體驗", use_container_width=True):
+        st.session_state.current_user = "訪客使用者"
+        init_user_space("訪客使用者")
+        navigate_to("🏠 首頁")
+        st.rerun()
+
+    st.caption("本系統為課程專題原型，請勿輸入真實個資或機密資料。")
+    st.markdown("</div>", unsafe_allow_html=True)
     st.stop()
 
-# 取得目前登入使用者的專屬資料空間
+# ==========================================
+# 6. 已登入：左側工具欄（左上標題 + 選單 + 語氣 + 帳號）
+# ==========================================
 current_user = st.session_state.current_user
 init_user_space(current_user)
 user_data = st.session_state.user_db[current_user]
 
+if "nav_radio" not in st.session_state:
+    st.session_state.nav_radio = st.session_state.active_page
+
+with st.sidebar:
+    st.markdown('<div class="sidebar-brand">🌿 看得見情緒變化的 AI 日記</div>', unsafe_allow_html=True)
+    st.caption(f"目前帳號：{current_user}")
+    st.divider()
+
+    st.subheader("選單")
+    chosen = st.radio(
+        "功能選單",
+        options=PAGES,
+        key="nav_radio",
+        label_visibility="collapsed",
+    )
+    st.session_state.active_page = chosen
+
+    st.divider()
+    st.subheader("回覆語氣")
+    st.session_state.ai_tone = st.selectbox(
+        "選擇 AI 語氣",
+        options=["溫柔陪伴", "理性客觀", "簡短精煉"],
+        index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
+        label_visibility="collapsed",
+    )
+
+    st.divider()
+    c_demo, c_out = st.columns(2)
+    with c_demo:
+        if st.button("載入範例", use_container_width=True, help="載入 4 筆示範日記"):
+            load_demo_data(current_user)
+            st.rerun()
+    with c_out:
+        if st.button("登出", use_container_width=True):
+            st.session_state.current_user = None
+            st.session_state.active_page = "🏠 首頁"
+            st.rerun()
+
+if not client:
+    st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
+
 # ==========================================
-# 畫面一：✍️ 寫下日記
+# 7. 首頁：直接點擊進入各功能
 # ==========================================
-if st.session_state.active_page == "✍️ 寫下日記":
-    st.title("✍️ 寫下今天的日記")
-    st.caption(f"目前記錄者：{current_user} ｜ 目前語氣模式：{st.session_state.ai_tone} ｜ 本系統為課程專題原型，請勿輸入真實個資或機密內容")
+if st.session_state.active_page == "🏠 首頁":
+    st.markdown(
+        f"""
+        <div class="home-banner">
+            <h2 style="margin:0 0 0.35rem 0;">👋 歡迎回來，{current_user}</h2>
+            <p style="margin:0; opacity:0.88;">今天想從哪一個功能開始呢？你可以直接點選下方卡片，或使用左側選單隨時切換。</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.subheader("選擇功能")
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        with st.container(border=True):
+            st.markdown("### ✍️ 寫下日記")
+            st.write("記錄今天的心情與事件，讓 AI 協助分析情緒分數、關鍵詞並給予溫暖回饋。")
+            if st.button("前往寫日記 →", key="home_to_diary", type="primary", use_container_width=True):
+                navigate_to("✍️ 寫下日記")
+                st.rerun()
+
+    with col2:
+        with st.container(border=True):
+            st.markdown("### 💬 AI 脈絡對話")
+            st.write("延續你剛寫下的日記記憶與情緒背景，進行自然的連續對話與心情梳理。")
+            if st.button("前往 AI 對話 →", key="home_to_chat", type="primary", use_container_width=True):
+                navigate_to("💬 AI 脈絡對話")
+                st.rerun()
+
+    with col3:
+        with st.container(border=True):
+            st.markdown("### 📊 情緒數據與歷史")
+            st.write("透過情緒折線圖、情緒分布統計與歷史紀錄表，看見自己的情緒變化軌跡。")
+            if st.button("查看情緒數據 →", key="home_to_stats", type="primary", use_container_width=True):
+                navigate_to("📊 情緒數據與歷史")
+                st.rerun()
+
+    st.divider()
+    s1, s2, s3 = st.columns(3)
+    s1.metric("已記錄日記", f"{len(user_data['entries'])} 篇")
+    s2.metric("對話累積則數", f"{len(user_data['chat_history'])} 則")
+    latest_emotion = user_data["last_analysis"]["emotion"] if user_data["last_analysis"] else "尚未記錄"
+    s3.metric("最近辨識情緒", latest_emotion)
+
+# ==========================================
+# 8. 功能一：寫下日記
+# ==========================================
+elif st.session_state.active_page == "✍️ 寫下日記":
+    top_l, top_r = st.columns([5, 1])
+    with top_l:
+        st.title("✍️ 寫下今天的日記")
+    with top_r:
+        st.write("")
+        if st.button("← 回首頁", key="diary_back_home", use_container_width=True):
+            navigate_to("🏠 首頁")
+            st.rerun()
+
+    st.caption(f"記錄者：{current_user} ｜ 語氣：{st.session_state.ai_tone}")
 
     diary_text = st.text_area(
         "今日心情筆記",
-        height=220,
+        height=210,
         placeholder="今天發生了什麼事？心裡有什麼感覺都可以寫下來...",
     )
 
-    col_btn1, col_btn2 = st.columns([2, 1])
-    with col_btn1:
-        submit_diary = st.button("送出日記並分析情緒 ✨", type="primary", use_container_width=True)
-
-    if submit_diary:
+    if st.button("送出日記並分析情緒 ✨", type="primary", use_container_width=True):
         if not diary_text.strip():
-            st.warning("請先寫下一些心情內容再送出喔！")
+            st.warning("請先寫下一些心情內容再送出。")
         elif not client:
             st.error("找不到 Gemini API Key，無法進行分析。")
         else:
-            with st.spinner("AI 正在細心閱讀你的日記並感受情緒脈絡..."):
+            with st.spinner("AI 正在分析你的日記與情緒..."):
                 try:
                     result = analyze_diary_entry(client, diary_text.strip(), st.session_state.ai_tone)
                     record = {
@@ -326,60 +383,69 @@ if st.session_state.active_page == "✍️ 寫下日記":
                     }
                     user_data["entries"].append(record)
                     user_data["last_analysis"] = record
-                    # 自動將 AI 的初步回應加入對話記憶，方便切換到對話頁無縫接續
                     user_data["chat_history"].append(
                         {"role": "assistant", "content": f"（針對你剛寫的日記）{result.empathy_reply}"}
                     )
-                    st.success("✅ 日記已成功儲存並完成情緒分析！")
+                    st.success("✅ 日記已儲存並完成情緒分析！")
                 except Exception as e:
                     st.error(f"分析時發生錯誤：{e}")
 
-    # 顯示最新一次分析結果卡片
     if user_data["last_analysis"]:
         latest = user_data["last_analysis"]
         st.divider()
-        st.subheader("💡 最新一篇日記分析結果")
+        st.subheader("最新分析結果")
         m1, m2, m3 = st.columns(3)
-        m1.metric("辨識主要情緒", latest["emotion"])
+        m1.metric("主要情緒", latest["emotion"])
         m2.metric("情緒指數 (-5 ~ +5)", f"{latest['score']:+d}")
         m3.metric("核心關鍵詞", "、".join(latest["keywords"]))
+        st.info(f"**AI 回應：**\n\n{latest['reply']}")
 
-        st.info(f"**🌿 AI 夥伴的回應：**\n\n{latest['reply']}")
-        st.caption("💡 想針對這篇日記繼續深聊？請點擊左側工具欄的 **「💬 AI 脈絡對話」**。")
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("💬 去 AI 對話深聊這篇日記", use_container_width=True):
+                navigate_to("💬 AI 脈絡對話")
+                st.rerun()
+        with b2:
+            if st.button("📊 查看情緒趨勢圖表", use_container_width=True):
+                navigate_to("📊 情緒數據與歷史")
+                st.rerun()
 
 # ==========================================
-# 畫面二：💬 AI 脈絡對話
+# 9. 功能二：AI 脈絡對話
 # ==========================================
 elif st.session_state.active_page == "💬 AI 脈絡對話":
-    header_col1, header_col2 = st.columns([4, 1])
-    with header_col1:
+    top_l, top_m, top_r = st.columns([4, 1, 1])
+    with top_l:
         st.title("💬 AI 溫和回饋與脈絡對話")
-    with header_col2:
+    with top_m:
         st.write("")
-        if st.button("🗑️ 清空對話紀錄", use_container_width=True):
+        if st.button("🗑️ 清空對話", use_container_width=True):
             user_data["chat_history"] = []
+            st.rerun()
+    with top_r:
+        st.write("")
+        if st.button("← 回首頁", key="chat_back_home", use_container_width=True):
+            navigate_to("🏠 首頁")
             st.rerun()
 
     if user_data["last_analysis"]:
         latest = user_data["last_analysis"]
-        with st.expander("📌 目前連結的日記背景（AI 已記住這段脈絡）", expanded=False):
-            st.write(f"**記錄時間：** {latest['timestamp']} ｜ **情緒：** {latest['emotion']}（{latest['score']:+d}）")
-            st.write(f"**日記內容：** {latest['content']}")
+        with st.expander("📌 目前連結的日記脈絡", expanded=False):
+            st.write(f"**時間：** {latest['timestamp']} ｜ **情緒：** {latest['emotion']}（{latest['score']:+d}）")
+            st.write(latest["content"])
     else:
-        st.info("你還沒寫下第一篇日記，不過現在也可以直接跟 AI 聊聊今天的心情！")
+        st.info("尚未有日記背景，也可以直接開始對話。")
 
-    # 顯示歷史對話氣泡
     if not user_data["chat_history"]:
         with st.chat_message("assistant", avatar="🌿"):
-            st.write("嗨！我在這裡。無論是剛寫完日記想補充細節，或是單純想找人聊聊今天發生的事，都可以直接告訴我。")
+            st.write("嗨！我在這裡。想聊聊今天發生的事，或是延續剛寫的日記心情都可以。")
     else:
         for msg in user_data["chat_history"]:
             avatar = "🧑" if msg["role"] == "user" else "🌿"
             with st.chat_message(msg["role"], avatar=avatar):
                 st.write(msg["content"])
 
-    # 底部對話輸入框
-    user_prompt = st.chat_input("想針對今天的心情繼續聊聊嗎？在這裡輸入...")
+    user_prompt = st.chat_input("在這裡輸入你想聊的內容...")
     if user_prompt:
         if not client:
             st.error("找不到 Gemini API Key，無法進行對話。")
@@ -389,7 +455,7 @@ elif st.session_state.active_page == "💬 AI 脈絡對話":
                 st.write(user_prompt)
 
             with st.chat_message("assistant", avatar="🌿"):
-                with st.spinner("思考與傾聽中..."):
+                with st.spinner("回覆中..."):
                     try:
                         reply_text = generate_chat_reply(
                             client=client,
@@ -404,19 +470,24 @@ elif st.session_state.active_page == "💬 AI 脈絡對話":
                         st.error(f"對話時發生錯誤：{e}")
 
 # ==========================================
-# 畫面三：📊 情緒數據與歷史
+# 10. 功能三：情緒數據與歷史
 # ==========================================
 elif st.session_state.active_page == "📊 情緒數據與歷史":
-    st.title("📊 情緒變化數據與歷史紀錄")
-    st.caption(f"目前檢視帳號：{current_user}")
+    top_l, top_r = st.columns([5, 1])
+    with top_l:
+        st.title("📊 情緒變化數據與歷史紀錄")
+    with top_r:
+        st.write("")
+        if st.button("← 回首頁", key="stats_back_home", use_container_width=True):
+            navigate_to("🏠 首頁")
+            st.rerun()
 
     entries = user_data["entries"]
     if not entries:
-        st.info("目前還沒有任何日記數據喔！你可以先到 **「✍️ 寫下日記」** 新增一篇，或點左側工具欄的 **「載入範例」** 預覽圖表效果。")
+        st.info("目前還沒有日記紀錄。你可以先去「寫下日記」，或點左側「載入範例」查看圖表。")
     else:
         df = pd.DataFrame(entries)
 
-        # 頂部統計指標卡片
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("累計日記篇數", f"{len(df)} 篇")
         c2.metric("平均情緒分數", f"{df['score'].mean():.1f} 分")
@@ -425,7 +496,6 @@ elif st.session_state.active_page == "📊 情緒數據與歷史":
 
         st.divider()
 
-        # 情緒變化折線圖 + 情緒分布長條圖
         chart_col1, chart_col2 = st.columns([3, 2])
         with chart_col1:
             st.subheader("📈 情緒分數時間趨勢")
@@ -458,7 +528,6 @@ elif st.session_state.active_page == "📊 情緒數據與歷史":
 
         st.divider()
 
-        # 歷史日記清單表格
         st.subheader("🗂️ 歷史日記明細")
         display_df = df[["timestamp", "emotion", "score", "keywords", "content", "reply"]].copy()
         display_df["keywords"] = display_df["keywords"].apply(lambda x: "、".join(x) if isinstance(x, list) else str(x))
