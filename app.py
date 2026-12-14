@@ -142,12 +142,21 @@ def generate_chat_reply(client, user_msg: str, chat_history: list, latest_diary:
     return response.text
 
 # ==========================================
-# 4. Session State 與資料管理
+# 4. Session State 與帳號 / 資料管理
 # ==========================================
 PAGES = ["🏠 首頁", "✍️ 寫下日記", "💬 AI 脈絡對話", "📊 情緒數據與歷史"]
 
 if "current_user" not in st.session_state:
     st.session_state.current_user = None
+
+if "auth_mode" not in st.session_state:
+    st.session_state.auth_mode = "login"  # "login" 或 "register"
+
+if "registered_accounts" not in st.session_state:
+    # 預建一組示範帳號方便測試（帳號：demo，密碼：1234）
+    st.session_state.registered_accounts = {
+        "demo": "1234"
+    }
 
 if "user_db" not in st.session_state:
     st.session_state.user_db = {}
@@ -212,7 +221,7 @@ def load_demo_data(username: str):
 client = get_gemini_client()
 
 # ==========================================
-# 5. 獨立登入畫面（未登入時）
+# 5. 獨立登入 / 註冊畫面（未登入時）
 # ==========================================
 if not st.session_state.current_user:
     if not client:
@@ -220,21 +229,67 @@ if not st.session_state.current_user:
 
     st.markdown('<div class="login-card">', unsafe_allow_html=True)
     st.markdown("### 🌿 看得見情緒變化的 AI 日記")
-    st.caption("請先登入你的個人空間，開始記錄心情、與 AI 對話並查看情緒趨勢。")
 
-    with st.form("standalone_login_form"):
-        username_input = st.text_input("帳號 / 暱稱", placeholder="例如：syting823")
-        password_input = st.text_input("密碼", type="password", placeholder="請輸入密碼")
-        submitted = st.form_submit_button("登入", type="primary", use_container_width=True)
-        if submitted:
-            if username_input.strip():
-                clean_name = username_input.strip()
-                st.session_state.current_user = clean_name
-                init_user_space(clean_name)
-                navigate_to("🏠 首頁")
-                st.rerun()
-            else:
-                st.warning("請先輸入帳號或暱稱。")
+    mode_col1, mode_col2 = st.columns(2)
+    with mode_col1:
+        if st.button(
+            "登入帳號",
+            use_container_width=True,
+            type="primary" if st.session_state.auth_mode == "login" else "secondary",
+        ):
+            st.session_state.auth_mode = "login"
+            st.rerun()
+    with mode_col2:
+        if st.button(
+            "註冊新帳號",
+            use_container_width=True,
+            type="primary" if st.session_state.auth_mode == "register" else "secondary",
+        ):
+            st.session_state.auth_mode = "register"
+            st.rerun()
+
+    st.write("")
+
+    if st.session_state.auth_mode == "login":
+        with st.form("standalone_login_form"):
+            username_input = st.text_input("帳號", placeholder="請輸入帳號")
+            password_input = st.text_input("密碼", type="password", placeholder="請輸入密碼")
+            submitted = st.form_submit_button("登入", type="primary", use_container_width=True)
+            if submitted:
+                clean_user = username_input.strip()
+                if not clean_user or not password_input:
+                    st.warning("請輸入帳號與密碼。")
+                elif clean_user not in st.session_state.registered_accounts:
+                    st.error("找不到此帳號，請先點選上方「註冊新帳號」。")
+                elif st.session_state.registered_accounts[clean_user] != password_input:
+                    st.error("密碼錯誤，請重新輸入。")
+                else:
+                    st.session_state.current_user = clean_user
+                    init_user_space(clean_user)
+                    navigate_to("🏠 首頁")
+                    st.rerun()
+    else:
+        with st.form("standalone_register_form"):
+            new_user = st.text_input("設定新帳號", placeholder="例如：syting823")
+            new_pwd = st.text_input("設定密碼", type="password", placeholder="至少 4 個字元")
+            confirm_pwd = st.text_input("再次確認密碼", type="password", placeholder="請再次輸入密碼")
+            reg_submitted = st.form_submit_button("建立帳號並進入", type="primary", use_container_width=True)
+            if reg_submitted:
+                clean_new_user = new_user.strip()
+                if not clean_new_user:
+                    st.warning("請輸入帳號名稱。")
+                elif len(new_pwd) < 4:
+                    st.warning("密碼長度至少需要 4 個字元。")
+                elif new_pwd != confirm_pwd:
+                    st.error("兩次輸入的密碼不一致。")
+                elif clean_new_user in st.session_state.registered_accounts:
+                    st.error("這個帳號已經被註冊過了，請改用其他帳號或直接登入。")
+                else:
+                    st.session_state.registered_accounts[clean_new_user] = new_pwd
+                    init_user_space(clean_new_user)
+                    st.session_state.current_user = clean_new_user
+                    navigate_to("🏠 首頁")
+                    st.rerun()
 
     st.divider()
     if st.button("✨ 訪客快速體驗", use_container_width=True):
@@ -243,7 +298,6 @@ if not st.session_state.current_user:
         navigate_to("🏠 首頁")
         st.rerun()
 
-    st.caption("本系統為課程專題原型，請勿輸入真實個資或機密資料。")
     st.markdown("</div>", unsafe_allow_html=True)
     st.stop()
 
@@ -289,6 +343,7 @@ with st.sidebar:
     with c_out:
         if st.button("登出", use_container_width=True):
             st.session_state.current_user = None
+            st.session_state.auth_mode = "login"
             st.session_state.active_page = "🏠 首頁"
             st.rerun()
 
