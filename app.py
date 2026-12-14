@@ -1,229 +1,188 @@
 import os
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field
 
 # ==========================================
-# 1. 網頁基本設定與 API 初始化
+# 1. 頁面基本設定與自訂樣式
 # ==========================================
 st.set_page_config(
     page_title="看得見情緒變化的 AI 日記",
     page_icon="🌿",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-def get_api_key():
-    # 優先從 Streamlit Cloud Secrets 讀取，若在本機測試則可讀環境變數
-    if "GEMINI_API_KEY" in st.secrets:
-        return st.secrets["GEMINI_API_KEY"]
-    return os.environ.get("GEMINI_API_KEY", "")
-
-API_KEY = get_api_key()
-client = genai.Client(api_key=API_KEY) if API_KEY else None
-
-DEFAULT_RECORDS = [
-    {
-        "date": "12/10 21:30",
-        "content": "這週期末報告好多，感覺快做不完了...",
-        "emotion": "焦慮",
-        "score": -2,
-        "reply": "辛苦了，面對多項期末任務一定很有壓力。試著先挑出最急的一件做 20 分鐘，我們一步步來好嗎？"
-    },
-    {
-        "date": "12/11 22:15",
-        "content": "跟組員討論完分工，終於有方向了！",
-        "emotion": "安心",
-        "score": 2,
-        "reply": "太好了！找到團隊節奏能減輕不少負擔，今晚可以稍微喘口氣囉。"
-    },
-    {
-        "date": "12/12 20:00",
-        "content": "今天天氣很好，去買了喜歡的咖啡，心情平靜。",
-        "emotion": "平靜",
-        "score": 1,
-        "reply": "一杯好咖啡配上好天氣，是很棒的小確幸呢。"
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
     }
-]
-
-if "records" not in st.session_state:
-    st.session_state.records = list(DEFAULT_RECORDS)
-
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
-
-if "last_json" not in st.session_state:
-    st.session_state.last_json = "{}"
-
-if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "等待輸入日記..."
+    .sidebar-brand {
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: #1E293B;
+        margin-bottom: 0.2rem;
+    }
+    @media (prefers-color-scheme: dark) {
+        .sidebar-brand {
+            color: #F8FAFC;
+        }
+    }
+    .metric-card {
+        background-color: rgba(128, 128, 128, 0.08);
+        border-radius: 12px;
+        padding: 1rem 1.2rem;
+        border: 1px solid rgba(128, 128, 128, 0.18);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 # ==========================================
-# 2. 定義 AI 強制輸出的 JSON 結構
+# 2. 結構化輸出 Schema (Pydantic)
 # ==========================================
 class DiaryAnalysis(BaseModel):
-    emotion: str = Field(description="判斷出的核心情緒詞彙（2~4字，例如：焦慮、平靜、開心、挫折、疲憊）")
-    score: int = Field(description="情緒分數，範圍從 -5（極度負面）到 +5（極度正面），0 為平靜中性")
-    reply: str = Field(description="給使用者的溫暖回應與小建議（約 50~100 字）")
-    is_high_risk: bool = Field(description="若文字中透露自傷、輕生或極度絕望的高風險訊號則為 true，否則為 false")
-
-def build_trend_plot(records):
-    df = pd.DataFrame(records)
-    fig = px.line(
-        df,
-        x="date",
-        y="score",
-        markers=True,
-        text="emotion",
-        title="情緒變化趨勢圖（-5 負面 ~ +5 正面）",
-        labels={"date": "紀錄時間", "score": "情緒分數"}
+    primary_emotion: str = Field(
+        description="主要情緒標籤，例如：平靜、開心、焦慮、疲憊、失落、期待、生氣"
     )
-    fig.update_traces(
-        textposition="top center",
-        line=dict(color="#52796F", width=3),
-        marker=dict(size=10, color="#E07A5F")
+    sentiment_score: int = Field(
+        description="情緒正負向分數，範圍 -5（極度低落/焦慮）到 +5（極度開心/充滿能量），0 為平靜中性"
     )
-    fig.update_yaxes(range=[-5.5, 5.5], zeroline=True, zerolinewidth=1.5, zerolinecolor="#CCCCCC")
-    fig.update_layout(plot_bgcolor="#FAF7F2", paper_bgcolor="#FAF7F2", font=dict(size=13))
-    return fig
-
-# ==========================================
-# 3. 介面標題與說明
-# ==========================================
-st.title("🌿 看得見情緒變化的 AI 日記")
-st.caption("一位溫和、有記憶的日記夥伴 —— 紀錄心情、獲得同理回饋、看見情緒起伏｜本系統為課程專題原型，請勿輸入真實個資或機密內容。")
-
-if not client:
-    st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 App settings -> Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
-
-# ==========================================
-# 4. 左右雙欄：左側寫日記 / 右側對話回饋
-# ==========================================
-col_left, col_right = st.columns([1, 1], gap="large")
-
-with col_left:
-    st.subheader("✍️ 1. 寫下今天的日記")
-    tone_style = st.radio(
-        "選擇 AI 回饋語氣",
-        options=["溫柔陪伴", "理性客觀", "簡短精煉"],
-        horizontal=True
+    keywords: list[str] = Field(
+        description="從日記中萃取出 2 到 4 個核心事件或情緒關鍵詞"
     )
-    diary_text = st.text_area(
-        "今日心情筆記",
-        height=150,
-        placeholder="今天發生了什麼事？心裡有什麼感覺都可以寫下來..."
+    empathy_reply: str = Field(
+        description="根據指定語氣給予使用者的溫暖同理回饋（約 80-150 字），結尾可附帶一個溫和的引導問題"
     )
-    submit_clicked = st.button("送出日記並分析情緒 ✨", type="primary", use_container_width=True)
-
-    if submit_clicked:
-        if not client:
-            st.error("尚未設定 GEMINI_API_KEY，無法呼叫 AI 分析。")
-        elif not diary_text.strip():
-            st.info("請先輸入今天的日記內容喔！")
-        else:
-            tone_instructions = {
-                "溫柔陪伴": "請用溫暖、充滿同理心、像摯友般傾聽的語氣回應，給予情感支持與溫和的小建議。",
-                "理性客觀": "請用冷靜、客觀、有條理的語氣回應，幫助使用者釐清問題根源並提供具體可行的步驟建議。",
-                "簡短精煉": "請用簡潔有力、不囉嗦的語氣回應，控制在 40 字以內，給予一句核心鼓勵。"
-            }
-            system_prompt = f"""
-            你是一位「溫和、有記憶的 AI 日記夥伴」，定位為日常陪伴工具，不做任何醫療診斷。
-            {tone_instructions.get(tone_style, tone_instructions["溫柔陪伴"])}
-            請分析使用者的日記，回傳情緒標籤、-5 到 +5 的情緒分數、回應內容，並偵測是否有高風險字句。
-            """
-            with st.spinner("AI 正在溫柔傾聽與分析中..."):
-                try:
-                    response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=diary_text.strip(),
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            response_mime_type="application/json",
-                            response_schema=DiaryAnalysis,
-                            temperature=0.7,
-                        ),
-                    )
-                    result = json.loads(response.text)
-
-                    ai_reply = result["reply"]
-                    if result.get("is_high_risk", False):
-                        ai_reply += "\n\n💛 **暖心提醒**：察覺你現在承受著很大的痛苦。我只是 AI 陪伴夥伴，若覺得快撐不下去，請讓專業人員陪你度過：台灣安心專線 **1925**（24小時免費）、生命線 **1995**。"
-
-                    now_str = datetime.now().strftime("%m/%d %H:%M")
-                    st.session_state.records.append({
-                        "date": now_str,
-                        "content": diary_text.strip(),
-                        "emotion": result["emotion"],
-                        "score": result["score"],
-                        "reply": result["reply"]
-                    })
-
-                    st.session_state.chat_history = [
-                        {"role": "user", "content": f"【今日日記】\n{diary_text.strip()}"},
-                        {"role": "assistant", "content": f"**[情緒偵測：{result['emotion']} ({result['score']:+d}分)]**\n\n{ai_reply}"}
-                    ]
-                    st.session_state.last_json = json.dumps(result, ensure_ascii=False, indent=2)
-                    st.session_state.status_msg = f"✅ 已紀錄！核心情緒：**{result['emotion']}** ｜ 情緒指數：**{result['score']:+d}**"
-                except Exception as e:
-                    st.error(f"分析時發生錯誤：{str(e)}")
-
-    st.markdown(st.session_state.status_msg)
-
-    with st.expander("查看後端 LLM 回傳 JSON 結構（技術展示用）", expanded=False):
-        st.code(st.session_state.last_json, language="json")
-
-with col_right:
-    st.subheader("💬 2. AI 溫和回饋與脈絡對話")
-
-    chat_container = st.container(height=300)
-    with chat_container:
-        if not st.session_state.chat_history:
-            st.caption("送出左側日記後，AI 會先給予回應；你也可以在下方繼續追問、補充心情。")
-        for msg in st.session_state.chat_history:
-            with st.chat_message(msg["role"]):
-                st.markdown(msg["content"])
-
-    followup_msg = st.chat_input("想針對今天的心情繼續聊聊嗎？在這裡輸入...")
-    if followup_msg:
-        if not client:
-            st.error("尚未設定 GEMINI_API_KEY，無法進行對話。")
-        else:
-            st.session_state.chat_history.append({"role": "user", "content": followup_msg.strip()})
-
-            context_messages = []
-            for m in st.session_state.chat_history:
-                role = "user" if m["role"] == "user" else "model"
-                context_messages.append(types.Content(role=role, parts=[types.Part.from_text(text=m["content"])]))
-
-            system_prompt = f"你是溫和的 AI 日記夥伴，請延續剛才的日記內容與使用者對話，保持「{tone_style}」的語氣，不做醫療診斷。"
-
-            with st.spinner("正在回覆..."):
-                try:
-                    response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=context_messages,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            temperature=0.7,
-                        ),
-                    )
-                    reply_text = response.text
-                except Exception as e:
-                    reply_text = f"對話時發生錯誤：{str(e)}"
-
-            st.session_state.chat_history.append({"role": "assistant", "content": reply_text})
-            st.rerun()
 
 # ==========================================
-# 5. 下方：情緒趨勢折線圖與 JSON 匯出
+# 3. Gemini API 初始化與呼叫函式
 # ==========================================
-st.divider()
-st.subheader("📊 3. 情緒趨勢回顧")
-st.plotly_chart(build_trend_plot(st.session_state.records), use_container_width=True)
+MODEL_NAME = "gemini-3.5-flash-lite"
 
-with st.expander("匯出目前階段的 JSON 紀錄", expanded=False):
-    st.code(json.dumps(st.session_state.records, ensure_ascii=False, indent=2), language="json")
+def get_gemini_client():
+    api_key = None
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            api_key = st.secrets["GEMINI_API_KEY"]
+    except Exception:
+        pass
+    if not api_key:
+        api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return None
+    return genai.Client(api_key=api_key)
+
+def analyze_diary_entry(client, content: str, tone: str) -> DiaryAnalysis:
+    tone_prompts = {
+        "溫柔陪伴": "語氣像一位溫暖、有耐心的心理陪伴夥伴，先接住對方的情緒，給予肯定與安撫，不急著說教。",
+        "理性客觀": "語氣冷靜、清晰且具支持性，幫助使用者客觀梳理事件因果與壓力來源，提供溫和的思考視角。",
+        "簡短精煉": "語氣精簡真誠，用 2 到 3 句話點出核心感受並給予鼓勵，不長篇大論。",
+    }
+    system_instruction = (
+        "你是一個『看得見情緒變化的 AI 日記』分析助手。"
+        f"目前的回饋語氣設定為【{tone}】：{tone_prompts.get(tone, '')} "
+        "請分析使用者的日記內容，並嚴格依照指定的 JSON Schema 回傳結果。"
+    )
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=content,
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            response_mime_type="application/json",
+            response_schema=DiaryAnalysis,
+            temperature=0.7,
+        ),
+    )
+    data = json.loads(response.text)
+    return DiaryAnalysis(**data)
+
+def generate_chat_reply(client, user_msg: str, chat_history: list, latest_diary: dict | None, tone: str) -> str:
+    context_text = "使用者目前尚未提交今日日記。"
+    if latest_diary:
+        context_text = (
+            f"使用者最近一篇日記時間：{latest_diary['timestamp']}\n"
+            f"日記內容：{latest_diary['content']}\n"
+            f"AI 辨識主要情緒：{latest_diary['emotion']}（情緒分數：{latest_diary['score']}）"
+        )
+
+    system_instruction = (
+        "你是一位具備對話記憶的 AI 情緒日記陪伴者。"
+        f"請維持【{tone}】的風格與使用者對話。回覆請自然真誠、貼近生活，避免過度制式或診斷醫療建議。\n"
+        f"以下是使用者的最新日記背景資訊，請在對話中自然參考並延續脈絡：\n{context_text}"
+    )
+
+    contents = []
+    for msg in chat_history[-10:]:
+        role = "user" if msg["role"] == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_msg)]))
+
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=0.75,
+        ),
+    )
+    return response.text
+
+# ==========================================
+# 4. Session State 與多帳號資料隔離管理
+# ==========================================
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
+
+if "user_db" not in st.session_state:
+    st.session_state.user_db = {}
+
+if "active_page" not in st.session_state:
+    st.session_state.active_page = "✍️ 寫下日記"
+
+if "ai_tone" not in st.session_state:
+    st.session_state.ai_tone = "溫柔陪伴"
+
+def init_user_space(username: str):
+    if username not in st.session_state.user_db:
+        st.session_state.user_db[username] = {
+            "entries": [],
+            "chat_history": [],
+            "last_analysis": None,
+        }
+
+def load_demo_data(username: str):
+    now = datetime.now()
+    demo_entries = [
+        {
+            "timestamp": (now - timedelta(days=4)).strftime("%Y-%m-%d %H:%M"),
+            "content": "這週開始準備期末專題，題目方向終於跟組員討論定案了，雖然有點緊張但覺得很有方向感。",
+            "emotion": "期待",
+            "score": 3,
+            "keywords": ["期末專題", "討論定案", "方向感"],
+            "reply": "能和夥伴一起把方向確定下來真的很棒！這份踏實感會是接下來前進的好動力。",
+        },
+        {
+            "timestamp": (now - timedelta(days=3)).strftime("%Y-%m-%d %H:%M"),
+            "content": "今天程式一直報錯，改了好久都找不到原因，傍晚去操場走了一圈才覺得好一點。",
+            "emotion": "焦慮",
+            "score": -2,
+            "keywords": ["程式報錯", "卡關", "散步調整"],
+            "reply": "卡關的時候願意先離開螢幕去走走，是很棒的自我照顧方式，休息一下靈感常會自己跑出來。",
+        },
+        {
+            "timestamp": (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M"),
+            "content": "昨天卡住的 API 終於串接成功了！看到畫面跑出來的那一刻超有成就感。",
+            "emotion": "開心",
+            "score": 4,
+            "keywords": ["串接成功", "成就感", "突破"],
+            "reply": "太替你開心了！前面
