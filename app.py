@@ -390,4 +390,313 @@ with st.sidebar:
                 st.session_state.show_sidebar_settings = False
                 st.rerun()
 
-    f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.
+    f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
+    initial_char = current_user[0].upper() if current_user else "U"
+    with f_avatar:
+        st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
+    with f_name:
+        st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
+    with f_gear:
+        if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
+            st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
+            st.rerun()
+
+if not client:
+    st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
+
+# ==========================================
+# 7. 首頁：直接點擊進入各功能
+# ==========================================
+if st.session_state.active_page == PAGE_HOME:
+    st.markdown(
+        f"""
+        <div class="home-banner">
+            <h2 style="margin:0 0 0.35rem 0;">👋 歡迎回來，{current_user}</h2>
+            <p style="margin:0; opacity:0.88;">請直接點選下方功能卡片，或使用左側選單進入各個功能。</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.subheader("功能選單")
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        with st.container(border=True):
+            st.markdown("### ✍️ AI寫日記")
+            st.write("寫下今天的心情與事件，由 AI 分析情緒分數、關鍵詞並給予溫暖回饋。")
+            if st.button("進入 AI寫日記 →", key="home_to_diary", type="primary", use_container_width=True):
+                navigate_to(PAGE_DIARY)
+                st.rerun()
+
+    with col2:
+        with st.container(border=True):
+            st.markdown("### 💬 AI對話")
+            st.write("延續你剛寫下的日記記憶與情緒背景，進行自然的連續對話與心情梳理。")
+            if st.button("進入 AI對話 →", key="home_to_chat", type="primary", use_container_width=True):
+                navigate_to(PAGE_CHAT)
+                st.rerun()
+
+    with col3:
+        with st.container(border=True):
+            st.markdown("### 📊 數據")
+            st.write("透過情緒折線圖、情緒分布統計與每日日記回顧，看見自己的情緒與生活軌跡。")
+            if st.button("進入 數據 →", key="home_to_stats", type="primary", use_container_width=True):
+                navigate_to(PAGE_STATS)
+                st.rerun()
+
+    st.divider()
+    s1, s2, s3 = st.columns(3)
+    s1.metric("已記錄日記", f"{len(user_data['entries'])} 篇")
+    s2.metric("對話累積則數", f"{len(user_data['chat_history'])} 則")
+    latest_emotion = user_data["last_analysis"]["emotion"] if user_data["last_analysis"] else "尚未記錄"
+    s3.metric("最近辨識情緒", latest_emotion)
+
+# ==========================================
+# 8. 功能一：AI寫日記
+# ==========================================
+elif st.session_state.active_page == PAGE_DIARY:
+    top_l, top_r = st.columns([5, 1])
+    with top_l:
+        st.title("✍️ AI寫日記")
+    with top_r:
+        st.write("")
+        if st.button("← 首頁", key="diary_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
+            st.rerun()
+
+    st.caption(f"使用者：{current_user} ｜ 語氣：{st.session_state.ai_tone}")
+
+    diary_text = st.text_area(
+        "今日心情筆記",
+        height=210,
+        placeholder="今天發生了什麼事？心裡有什麼感覺都可以寫下來...",
+    )
+
+    if st.button("送出日記並分析情緒 ✨", type="primary", use_container_width=True):
+        if not diary_text.strip():
+            st.warning("請先寫下一些心情內容再送出。")
+        elif not client:
+            st.error("找不到 Gemini API Key，無法進行分析。")
+        else:
+            with st.spinner("AI 正在分析你的日記與情緒..."):
+                try:
+                    result = analyze_diary_entry(client, diary_text.strip(), st.session_state.ai_tone)
+                    record = {
+                        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                        "content": diary_text.strip(),
+                        "emotion": result.primary_emotion,
+                        "score": result.sentiment_score,
+                        "keywords": result.keywords,
+                        "reply": result.empathy_reply,
+                    }
+                    user_data["entries"].append(record)
+                    user_data["last_analysis"] = record
+                    user_data["chat_history"].append(
+                        {"role": "assistant", "content": f"（針對你剛寫的日記）{result.empathy_reply}"}
+                    )
+                    st.success("✅ 日記已儲存並完成情緒分析！")
+                except Exception as e:
+                    st.error(f"分析時發生錯誤：{e}")
+
+    if user_data["last_analysis"]:
+        latest = user_data["last_analysis"]
+        st.divider()
+        st.subheader("最新分析結果")
+        m1, m2, m3 = st.columns(3)
+        m1.metric("主要情緒", latest["emotion"])
+        m2.metric("情緒指數 (-5 ~ +5)", f"{latest['score']:+d}")
+        m3.metric("核心關鍵詞", "、".join(latest["keywords"]))
+        st.info(f"**AI 回應：**\n\n{latest['reply']}")
+
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("💬 前往 AI對話 深聊", use_container_width=True):
+                navigate_to(PAGE_CHAT)
+                st.rerun()
+        with b2:
+            if st.button("📊 前往 數據 查看趨勢", use_container_width=True):
+                navigate_to(PAGE_STATS)
+                st.rerun()
+
+# ==========================================
+# 9. 功能二：AI對話
+# ==========================================
+elif st.session_state.active_page == PAGE_CHAT:
+    top_l, top_m, top_r = st.columns([4, 1, 1])
+    with top_l:
+        st.title("💬 AI對話")
+    with top_m:
+        st.write("")
+        if st.button("🗑️ 清空對話", use_container_width=True):
+            user_data["chat_history"] = []
+            st.rerun()
+    with top_r:
+        st.write("")
+        if st.button("← 首頁", key="chat_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
+            st.rerun()
+
+    if user_data["last_analysis"]:
+        latest = user_data["last_analysis"]
+        with st.expander("📌 目前連結的日記脈絡", expanded=False):
+            st.write(f"**時間：** {latest['timestamp']} ｜ **情緒：** {latest['emotion']}（{latest['score']:+d}）")
+            st.write(latest["content"])
+    else:
+        st.info("尚未有日記背景，也可以直接開始對話。")
+
+    if not user_data["chat_history"]:
+        with st.chat_message("assistant", avatar="🌿"):
+            st.write("嗨！我在這裡。想聊聊今天發生的事，或是延續剛寫的日記心情都可以。")
+    else:
+        for msg in user_data["chat_history"]:
+            avatar = "🧑" if msg["role"] == "user" else "🌿"
+            with st.chat_message(msg["role"], avatar=avatar):
+                st.write(msg["content"])
+
+    user_prompt = st.chat_input("在這裡輸入你想聊的內容...")
+    if user_prompt:
+        if not client:
+            st.error("找不到 Gemini API Key，無法進行對話。")
+        else:
+            user_data["chat_history"].append({"role": "user", "content": user_prompt})
+            with st.chat_message("user", avatar="🧑"):
+                st.write(user_prompt)
+
+            with st.chat_message("assistant", avatar="🌿"):
+                with st.spinner("回覆中..."):
+                    try:
+                        reply_text = generate_chat_reply(
+                            client=client,
+                            user_msg=user_prompt,
+                            chat_history=user_data["chat_history"][:-1],
+                            latest_diary=user_data["last_analysis"],
+                            tone=st.session_state.ai_tone,
+                        )
+                        st.write(reply_text)
+                        user_data["chat_history"].append({"role": "assistant", "content": reply_text})
+                    except Exception as e:
+                        st.error(f"對話時發生錯誤：{e}")
+
+# ==========================================
+# 10. 功能三：數據（含每日日記回顧）
+# ==========================================
+elif st.session_state.active_page == PAGE_STATS:
+    top_l, top_r = st.columns([5, 1])
+    with top_l:
+        st.title("📊 數據")
+    with top_r:
+        st.write("")
+        if st.button("← 首頁", key="stats_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
+            st.rerun()
+
+    entries = user_data["entries"]
+    if not entries:
+        st.info("目前還沒有日記紀錄。你可以先去「AI寫日記」，或點左下角「⚙」→「載入範例」查看圖表與每日回顧。")
+    else:
+        df = pd.DataFrame(entries)
+        df["date_only"] = df["timestamp"].apply(lambda x: str(x).split(" ")[0])
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("累計日記篇數", f"{len(df)} 篇")
+        c2.metric("平均情緒分數", f"{df['score'].mean():.1f} 分")
+        c3.metric("最常出現情緒", df["emotion"].mode()[0])
+        c4.metric("最新一次分數", f"{df.iloc[-1]['score']:+d} 分")
+
+        st.divider()
+
+        # 每日日記回顧區：看自己每天寫了什麼
+        st.subheader("🗓️ 每日日記回顧")
+        available_dates = sorted(df["date_only"].unique(), reverse=True)
+        emotion_options = ["全部情緒"] + sorted(df["emotion"].unique().tolist())
+
+        f_col1, f_col2, f_col3 = st.columns([2, 2, 3])
+        with f_col1:
+            selected_date = st.selectbox("選擇日期", options=available_dates, index=0)
+        with f_col2:
+            selected_emotion = st.selectbox("篩選情緒", options=emotion_options, index=0)
+        with f_col3:
+            search_keyword = st.text_input("搜尋日記內容或關鍵詞", placeholder="輸入關鍵字查詢...")
+
+        filtered_entries = []
+        for idx, item in enumerate(entries):
+            item_date = str(item["timestamp"]).split(" ")[0]
+            kw_str = " ".join(item.get("keywords", []))
+            match_date = (item_date == selected_date)
+            match_emotion = (selected_emotion == "全部情緒") or (item["emotion"] == selected_emotion)
+            match_kw = (not search_keyword.strip()) or (
+                search_keyword.strip().lower() in item["content"].lower()
+                or search_keyword.strip().lower() in kw_str.lower()
+            )
+            # 若有輸入搜尋字詞，允許跨日期搜尋；未搜尋則看選定日期
+            if search_keyword.strip():
+                if match_emotion and match_kw:
+                    filtered_entries.append((idx, item))
+            else:
+                if match_date and match_emotion:
+                    filtered_entries.append((idx, item))
+
+        if not filtered_entries:
+            st.caption("目前條件下沒有符合的日記。")
+        else:
+            for idx, item in reversed(filtered_entries):
+                with st.container(border=True):
+                    h_left, h_right = st.columns([4, 1])
+                    with h_left:
+                        st.markdown(
+                            f"**🕒 {item['timestamp']}** ｜ 情緒：**{item['emotion']}**（`{item['score']:+d}`）"
+                        )
+                        if item.get("keywords"):
+                            st.caption("關鍵詞：" + "、".join(item["keywords"]))
+                    with h_right:
+                        if st.button("帶入對話", key=f"use_entry_chat_{idx}", use_container_width=True):
+                            user_data["last_analysis"] = item
+                            navigate_to(PAGE_CHAT)
+                            st.rerun()
+
+                    st.markdown("**寫下的內容：**")
+                    st.write(item["content"])
+
+                    st.markdown("**AI 回應：**")
+                    st.info(item["reply"])
+
+        st.divider()
+
+        chart_col1, chart_col2 = st.columns([3, 2])
+        with chart_col1:
+            st.subheader("📈 情緒分數時間趨勢")
+            fig_line = px.line(
+                df,
+                x="timestamp",
+                y="score",
+                markers=True,
+                text="emotion",
+                labels={"timestamp": "記錄時間", "score": "情緒指數 (-5 ~ +5)"},
+            )
+            fig_line.update_traces(textposition="top center", line=dict(width=3, color="#10B981"), marker=dict(size=9))
+            fig_line.update_yaxes(range=[-5.5, 5.5], zeroline=True, zerolinewidth=1, zerolinecolor="gray")
+            fig_line.update_layout(height=360, margin=dict(l=20, r=20, t=30, b=20))
+            st.plotly_chart(fig_line, use_container_width=True)
+
+        with chart_col2:
+            st.subheader("🎭 情緒類型分布")
+            emotion_counts = df["emotion"].value_counts().reset_index()
+            emotion_counts.columns = ["emotion", "count"]
+            fig_bar = px.bar(
+                emotion_counts,
+                x="emotion",
+                y="count",
+                color="emotion",
+                labels={"emotion": "情緒標籤", "count": "次數"},
+            )
+            fig_bar.update_layout(showlegend=False, height=360, margin=dict(l=20, r=20, t=30, b=20))
+            st.plotly_chart(fig_bar, use_container_width=True)
+
+        st.divider()
+
+        st.subheader("🗂️ 全部歷史日記明細")
+        display_df = df[["timestamp", "emotion", "score", "keywords", "content", "reply"]].copy()
+        display_df["keywords"] = display_df["keywords"].apply(lambda x: "、".join(x) if isinstance(x, list) else str(x))
+        display_df.columns = ["時間", "主要情緒", "情緒分數", "關鍵詞", "日記內容", "AI 回應"]
+        st.dataframe(display_df.iloc[::-1], use_container_width=True, hide_index=True)
