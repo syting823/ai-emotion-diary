@@ -12,7 +12,7 @@ from google.genai import types
 # 1. 頁面基本設定與自訂樣式
 # ==========================================
 st.set_page_config(
-    page_title="看得見情緒變化的 AI 日記",
+    page_title="AI日記",
     page_icon="🌿",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -25,12 +25,6 @@ st.markdown(
         padding-top: 1.5rem;
         padding-bottom: 2.5rem;
     }
-    .sidebar-brand {
-        font-size: 1.25rem;
-        font-weight: 700;
-        line-height: 1.35;
-        margin-bottom: 0.25rem;
-    }
     .login-card {
         max-width: 440px;
         margin: 2.5rem auto 1rem auto;
@@ -42,9 +36,48 @@ st.markdown(
     .home-banner {
         padding: 1.5rem 1.8rem;
         border-radius: 16px;
-        border: 1px solid rgba(16, 185, 129, 0.28);
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), rgba(59, 130, 246, 0.06));
+        border: 1px solid rgba(59, 130, 246, 0.30);
+        background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
         margin-bottom: 1.5rem;
+    }
+    /* 讓側邊欄內部垂直排列，將底部帳號列推到底部 */
+    [data-testid="stSidebar"] > div:first-child {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
+    }
+    [data-testid="stSidebarUserContent"] {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        justify-content: space-between;
+    }
+    .sidebar-footer-box {
+        border-top: 1px solid rgba(128, 128, 128, 0.28);
+        padding-top: 0.65rem;
+        margin-top: 0.75rem;
+    }
+    .avatar-circle {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background-color: #4A77BE;
+        color: #FFFFFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.95rem;
+    }
+    .user-name-label {
+        font-weight: 600;
+        font-size: 0.98rem;
+        line-height: 34px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     </style>
     """,
@@ -144,16 +177,18 @@ def generate_chat_reply(client, user_msg: str, chat_history: list, latest_diary:
 # ==========================================
 # 4. Session State 與帳號 / 資料管理
 # ==========================================
-PAGES = ["🏠 首頁", "✍️ 寫下日記", "💬 AI 脈絡對話", "📊 情緒數據與歷史"]
+PAGE_HOME = "首頁"
+PAGE_DIARY = "AI寫日記"
+PAGE_CHAT = "AI對話"
+PAGE_STATS = "數據"
 
 if "current_user" not in st.session_state:
     st.session_state.current_user = None
 
 if "auth_mode" not in st.session_state:
-    st.session_state.auth_mode = "login"  # "login" 或 "register"
+    st.session_state.auth_mode = "login"
 
 if "registered_accounts" not in st.session_state:
-    # 預建一組示範帳號方便測試（帳號：demo，密碼：1234）
     st.session_state.registered_accounts = {
         "demo": "1234"
     }
@@ -162,14 +197,16 @@ if "user_db" not in st.session_state:
     st.session_state.user_db = {}
 
 if "active_page" not in st.session_state:
-    st.session_state.active_page = "🏠 首頁"
+    st.session_state.active_page = PAGE_HOME
 
 if "ai_tone" not in st.session_state:
     st.session_state.ai_tone = "溫柔陪伴"
 
+if "show_sidebar_settings" not in st.session_state:
+    st.session_state.show_sidebar_settings = False
+
 def navigate_to(page_name: str):
     st.session_state.active_page = page_name
-    st.session_state.nav_radio = page_name
 
 def init_user_space(username: str):
     if username not in st.session_state.user_db:
@@ -218,6 +255,39 @@ def load_demo_data(username: str):
     st.session_state.user_db[username]["entries"] = demo_entries
     st.session_state.user_db[username]["last_analysis"] = demo_entries[-1]
 
+def render_sidebar_nav_button(label: str, page_target: str, key: str):
+    """渲染草圖風格的側邊欄大色塊按鈕（目前選中為灰色，其餘為藍色）"""
+    is_active = st.session_state.active_page == page_target
+    bg_color = "#9E9E9E" if is_active else "#4A77BE"
+    hover_color = "#8A8A8A" if is_active else "#3A62A3"
+    text_color = "#FFFFFF"
+
+    st.markdown(
+        f"""
+        <style>
+        div.st-key-{key} button {{
+            background-color: {bg_color} !important;
+            color: {text_color} !important;
+            border: none !important;
+            border-radius: 2px !important;
+            height: 118px !important;
+            font-size: 1.45rem !important;
+            font-weight: 500 !important;
+            letter-spacing: 0.04em;
+            transition: background-color 0.15s ease;
+        }}
+        div.st-key-{key} button:hover {{
+            background-color: {hover_color} !important;
+            color: {text_color} !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button(label, key=key, use_container_width=True):
+        navigate_to(page_target)
+        st.rerun()
+
 client = get_gemini_client()
 
 # ==========================================
@@ -228,7 +298,7 @@ if not st.session_state.current_user:
         st.warning("⚠️ 尚未偵測到 `GEMINI_API_KEY`。請在 Streamlit Cloud 的 Settings → Secrets 中設定 `GEMINI_API_KEY = \"你的金鑰\"`。")
 
     st.markdown('<div class="login-card">', unsafe_allow_html=True)
-    st.markdown("### 🌿 看得見情緒變化的 AI 日記")
+    st.markdown("### 🌿 AI日記")
 
     mode_col1, mode_col2 = st.columns(2)
     with mode_col1:
@@ -266,11 +336,11 @@ if not st.session_state.current_user:
                 else:
                     st.session_state.current_user = clean_user
                     init_user_space(clean_user)
-                    navigate_to("🏠 首頁")
+                    navigate_to(PAGE_HOME)
                     st.rerun()
     else:
         with st.form("standalone_register_form"):
-            new_user = st.text_input("設定新帳號", placeholder="請輸入帳號")
+            new_user = st.text_input("設定新帳號", placeholder="請輸入新帳號")
             new_pwd = st.text_input("設定密碼", type="password", placeholder="至少 4 個字元")
             confirm_pwd = st.text_input("再次確認密碼", type="password", placeholder="請再次輸入密碼")
             reg_submitted = st.form_submit_button("建立帳號並進入", type="primary", use_container_width=True)
@@ -288,63 +358,87 @@ if not st.session_state.current_user:
                     st.session_state.registered_accounts[clean_new_user] = new_pwd
                     init_user_space(clean_new_user)
                     st.session_state.current_user = clean_new_user
-                    navigate_to("🏠 首頁")
+                    navigate_to(PAGE_HOME)
                     st.rerun()
 
     st.divider()
     if st.button("✨ 訪客快速體驗", use_container_width=True):
         st.session_state.current_user = "訪客使用者"
         init_user_space("訪客使用者")
-        navigate_to("🏠 首頁")
+        navigate_to(PAGE_HOME)
         st.rerun()
 
     st.markdown("</div>", unsafe_allow_html=True)
     st.stop()
 
 # ==========================================
-# 6. 已登入：左側工具欄（左上標題 + 選單 + 語氣 + 帳號）
+# 6. 已登入：草圖風格左側工具欄
 # ==========================================
 current_user = st.session_state.current_user
 init_user_space(current_user)
 user_data = st.session_state.user_db[current_user]
 
-if "nav_radio" not in st.session_state:
-    st.session_state.nav_radio = st.session_state.active_page
-
 with st.sidebar:
-    st.markdown('<div class="sidebar-brand">🌿 看得見情緒變化的 AI 日記</div>', unsafe_allow_html=True)
-    st.caption(f"目前帳號：{current_user}")
-    st.divider()
-
-    st.subheader("選單")
-    chosen = st.radio(
-        "功能選單",
-        options=PAGES,
-        key="nav_radio",
-        label_visibility="collapsed",
+    # 頂部品牌標題列（點擊可回首頁）
+    st.markdown(
+        """
+        <style>
+        div.st-key-sb_brand_btn button {
+            background-color: #4A77BE !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 2px !important;
+            font-weight: 700 !important;
+            font-size: 1.05rem !important;
+            padding: 0.45rem 0.6rem !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
-    st.session_state.active_page = chosen
-
-    st.divider()
-    st.subheader("回覆語氣")
-    st.session_state.ai_tone = st.selectbox(
-        "選擇 AI 語氣",
-        options=["溫柔陪伴", "理性客觀", "簡短精煉"],
-        index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
-        label_visibility="collapsed",
-    )
-
-    st.divider()
-    c_demo, c_out = st.columns(2)
-    with c_demo:
-        if st.button("載入範例", use_container_width=True, help="載入 4 筆示範日記"):
-            load_demo_data(current_user)
+    brand_col, _ = st.columns([3, 2])
+    with brand_col:
+        if st.button("🌿 AI日記", key="sb_brand_btn", use_container_width=True):
+            navigate_to(PAGE_HOME)
             st.rerun()
-    with c_out:
-        if st.button("登出", use_container_width=True):
-            st.session_state.current_user = None
-            st.session_state.auth_mode = "login"
-            st.session_state.active_page = "🏠 首頁"
+
+    # 中間三大功能大色塊按鈕
+    st.markdown('<div style="margin-top: 0.4rem;">', unsafe_allow_html=True)
+    render_sidebar_nav_button("AI寫日記", PAGE_DIARY, "sb_nav_diary")
+    render_sidebar_nav_button("AI對話", PAGE_CHAT, "sb_nav_chat")
+    render_sidebar_nav_button("數據", PAGE_STATS, "sb_nav_stats")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # 底部使用者頭像、名稱與設定齒輪
+    st.markdown('<div class="sidebar-footer-box"></div>', unsafe_allow_html=True)
+    if st.session_state.show_sidebar_settings:
+        st.session_state.ai_tone = st.selectbox(
+            "AI 回饋語氣",
+            options=["溫柔陪伴", "理性客觀", "簡短精煉"],
+            index=["溫柔陪伴", "理性客觀", "簡短精煉"].index(st.session_state.ai_tone),
+        )
+        set_c1, set_c2 = st.columns(2)
+        with set_c1:
+            if st.button("載入範例", key="sb_demo_btn", use_container_width=True):
+                load_demo_data(current_user)
+                st.rerun()
+        with set_c2:
+            if st.button("登出", key="sb_logout_btn", use_container_width=True):
+                st.session_state.current_user = None
+                st.session_state.auth_mode = "login"
+                st.session_state.active_page = PAGE_HOME
+                st.session_state.show_sidebar_settings = False
+                st.rerun()
+
+    f_avatar, f_name, f_gear = st.columns([1.2, 4.8, 1.5])
+    initial_char = current_user[0].upper() if current_user else "U"
+    with f_avatar:
+        st.markdown(f'<div class="avatar-circle">{initial_char}</div>', unsafe_allow_html=True)
+    with f_name:
+        st.markdown(f'<div class="user-name-label">{current_user}</div>', unsafe_allow_html=True)
+    with f_gear:
+        if st.button("⚙", key="sb_gear_btn", use_container_width=True, help="設定與帳號"):
+            st.session_state.show_sidebar_settings = not st.session_state.show_sidebar_settings
             st.rerun()
 
 if not client:
@@ -353,42 +447,42 @@ if not client:
 # ==========================================
 # 7. 首頁：直接點擊進入各功能
 # ==========================================
-if st.session_state.active_page == "🏠 首頁":
+if st.session_state.active_page == PAGE_HOME:
     st.markdown(
         f"""
         <div class="home-banner">
             <h2 style="margin:0 0 0.35rem 0;">👋 歡迎回來，{current_user}</h2>
-            <p style="margin:0; opacity:0.88;">今天想從哪一個功能開始呢？你可以直接點選下方卡片，或使用左側選單隨時切換。</p>
+            <p style="margin:0; opacity:0.88;">請直接點選下方功能卡片，或使用左側色塊選單進入各個功能。</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    st.subheader("選擇功能")
+    st.subheader("功能選單")
     col1, col2, col3 = st.columns(3)
 
     with col1:
         with st.container(border=True):
-            st.markdown("### ✍️ 寫下日記")
-            st.write("記錄今天的心情與事件，讓 AI 協助分析情緒分數、關鍵詞並給予溫暖回饋。")
-            if st.button("前往寫日記 →", key="home_to_diary", type="primary", use_container_width=True):
-                navigate_to("✍️ 寫下日記")
+            st.markdown("### ✍️ AI寫日記")
+            st.write("寫下今天的心情與事件，由 AI 分析情緒分數、關鍵詞並給予溫暖回饋。")
+            if st.button("進入 AI寫日記 →", key="home_to_diary", type="primary", use_container_width=True):
+                navigate_to(PAGE_DIARY)
                 st.rerun()
 
     with col2:
         with st.container(border=True):
-            st.markdown("### 💬 AI 脈絡對話")
+            st.markdown("### 💬 AI對話")
             st.write("延續你剛寫下的日記記憶與情緒背景，進行自然的連續對話與心情梳理。")
-            if st.button("前往 AI 對話 →", key="home_to_chat", type="primary", use_container_width=True):
-                navigate_to("💬 AI 脈絡對話")
+            if st.button("進入 AI對話 →", key="home_to_chat", type="primary", use_container_width=True):
+                navigate_to(PAGE_CHAT)
                 st.rerun()
 
     with col3:
         with st.container(border=True):
-            st.markdown("### 📊 情緒數據與歷史")
+            st.markdown("### 📊 數據")
             st.write("透過情緒折線圖、情緒分布統計與歷史紀錄表，看見自己的情緒變化軌跡。")
-            if st.button("查看情緒數據 →", key="home_to_stats", type="primary", use_container_width=True):
-                navigate_to("📊 情緒數據與歷史")
+            if st.button("進入 數據 →", key="home_to_stats", type="primary", use_container_width=True):
+                navigate_to(PAGE_STATS)
                 st.rerun()
 
     st.divider()
@@ -399,19 +493,19 @@ if st.session_state.active_page == "🏠 首頁":
     s3.metric("最近辨識情緒", latest_emotion)
 
 # ==========================================
-# 8. 功能一：寫下日記
+# 8. 功能一：AI寫日記
 # ==========================================
-elif st.session_state.active_page == "✍️ 寫下日記":
+elif st.session_state.active_page == PAGE_DIARY:
     top_l, top_r = st.columns([5, 1])
     with top_l:
-        st.title("✍️ 寫下今天的日記")
+        st.title("✍️ AI寫日記")
     with top_r:
         st.write("")
-        if st.button("← 回首頁", key="diary_back_home", use_container_width=True):
-            navigate_to("🏠 首頁")
+        if st.button("← 首頁", key="diary_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
             st.rerun()
 
-    st.caption(f"記錄者：{current_user} ｜ 語氣：{st.session_state.ai_tone}")
+    st.caption(f"使用者：{current_user} ｜ 語氣：{st.session_state.ai_tone}")
 
     diary_text = st.text_area(
         "今日心情筆記",
@@ -457,21 +551,21 @@ elif st.session_state.active_page == "✍️ 寫下日記":
 
         b1, b2 = st.columns(2)
         with b1:
-            if st.button("💬 去 AI 對話深聊這篇日記", use_container_width=True):
-                navigate_to("💬 AI 脈絡對話")
+            if st.button("💬 前往 AI對話 深聊", use_container_width=True):
+                navigate_to(PAGE_CHAT)
                 st.rerun()
         with b2:
-            if st.button("📊 查看情緒趨勢圖表", use_container_width=True):
-                navigate_to("📊 情緒數據與歷史")
+            if st.button("📊 前往 數據 查看趨勢", use_container_width=True):
+                navigate_to(PAGE_STATS)
                 st.rerun()
 
 # ==========================================
-# 9. 功能二：AI 脈絡對話
+# 9. 功能二：AI對話
 # ==========================================
-elif st.session_state.active_page == "💬 AI 脈絡對話":
+elif st.session_state.active_page == PAGE_CHAT:
     top_l, top_m, top_r = st.columns([4, 1, 1])
     with top_l:
-        st.title("💬 AI 溫和回饋與脈絡對話")
+        st.title("💬 AI對話")
     with top_m:
         st.write("")
         if st.button("🗑️ 清空對話", use_container_width=True):
@@ -479,8 +573,8 @@ elif st.session_state.active_page == "💬 AI 脈絡對話":
             st.rerun()
     with top_r:
         st.write("")
-        if st.button("← 回首頁", key="chat_back_home", use_container_width=True):
-            navigate_to("🏠 首頁")
+        if st.button("← 首頁", key="chat_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
             st.rerun()
 
     if user_data["last_analysis"]:
@@ -525,21 +619,21 @@ elif st.session_state.active_page == "💬 AI 脈絡對話":
                         st.error(f"對話時發生錯誤：{e}")
 
 # ==========================================
-# 10. 功能三：情緒數據與歷史
+# 10. 功能三：數據
 # ==========================================
-elif st.session_state.active_page == "📊 情緒數據與歷史":
+elif st.session_state.active_page == PAGE_STATS:
     top_l, top_r = st.columns([5, 1])
     with top_l:
-        st.title("📊 情緒變化數據與歷史紀錄")
+        st.title("📊 數據")
     with top_r:
         st.write("")
-        if st.button("← 回首頁", key="stats_back_home", use_container_width=True):
-            navigate_to("🏠 首頁")
+        if st.button("← 首頁", key="stats_back_home", use_container_width=True):
+            navigate_to(PAGE_HOME)
             st.rerun()
 
     entries = user_data["entries"]
     if not entries:
-        st.info("目前還沒有日記紀錄。你可以先去「寫下日記」，或點左側「載入範例」查看圖表。")
+        st.info("目前還沒有日記紀錄。你可以先去「AI寫日記」，或點左下角「⚙」→「載入範例」查看圖表。")
     else:
         df = pd.DataFrame(entries)
 
